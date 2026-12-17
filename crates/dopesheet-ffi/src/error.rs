@@ -106,7 +106,7 @@ pub(crate) fn call<T>(on_error: impl Fn(DsStatus) -> T, work: impl FnOnce() -> R
             Ok(value) => value,
             Err(error) => {
                 let message = CString::new(error.message)
-                    .map_or_else(|_| Cow::Borrowed(c"dopesheet error"), Cow::Owned);
+                    .map_or(Cow::Borrowed(c"dopesheet error"), Cow::Owned);
                 set_message(message);
                 on_error(error.status)
             }

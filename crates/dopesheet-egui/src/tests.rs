@@ -51,17 +51,18 @@ impl Headless {
 
     fn frame(
         &mut self,
-        events: Vec<Event>,
+        mut events: Vec<Event>,
         modifiers: Modifiers,
-        run: impl FnMut(&Context),
+        run: impl FnMut(&mut Ui),
     ) -> FullOutput {
         self.time += 1.0 / 60.0;
-        self.ctx.run(
+        events.insert(0, Event::ModifiersChanged(modifiers));
+
+        self.ctx.run_ui(
             RawInput {
                 screen_rect: Some(Rect::from_min_size(Pos2::ZERO, self.size)),
                 time: Some(self.time),
                 events,
-                modifiers,
                 focused: true,
                 ..RawInput::default()
             },
@@ -75,9 +76,22 @@ impl Headless {
         modifiers: Modifiers,
         mut show: impl FnMut(&mut Ui),
     ) -> FullOutput {
-        self.frame(events, modifiers, |ctx| {
-            egui::CentralPanel::default().show(ctx, |ui| show(ui));
-        })
+        let mut output = self.frame(events, modifiers, |ui| {
+            egui::CentralPanel::default().show(ui, |ui| show(ui));
+        });
+
+        output.textures_delta.clear();
+        output
+    }
+
+    fn frame_without_textures(
+    &mut self,
+        events: Vec<Event>,
+        modifiers: Modifiers,
+        run: impl FnMut(&mut Ui),
+    ) {
+        let mut output = self.frame(events, modifiers, run);
+        output.textures_delta.clear();
     }
 }
 
@@ -299,6 +313,7 @@ fn wheel_uses_the_same_pane_rules_as_the_core() {
             Event::MouseWheel {
                 unit: MouseWheelUnit::Point,
                 delta: vec2(0.0, -40.0),
+                phase: egui::TouchPhase::Move,
                 modifiers: alt,
             },
         ],
@@ -319,6 +334,7 @@ fn wheel_uses_the_same_pane_rules_as_the_core() {
             Event::MouseWheel {
                 unit: MouseWheelUnit::Point,
                 delta: vec2(0.0, 40.0),
+                phase: egui::TouchPhase::Move,
                 modifiers: alt_shift,
             },
         ],
@@ -1158,17 +1174,25 @@ fn clip_painter_receives_loop_seams_and_live_autosplit_media() {
 fn warmed_core_snapshot_rebuild_allocates_zero_bytes_inside_egui_frame() {
     let mut studio = studio_example::Studio::new().unwrap();
     let mut harness = Headless::new(vec2(1280.0, 760.0));
-    harness.frame(vec![], Modifiers::NONE, |ctx| studio.ui(ctx).unwrap());
-    harness.frame(vec![], Modifiers::NONE, |ctx| {
-        studio.ui(ctx).unwrap();
+
+    harness.frame_without_textures(vec![], Modifiers::NONE, |ui| {
+        studio.ui(ui).unwrap();
+    });
+
+    harness.frame_without_textures(vec![], Modifiers::NONE, |ui| {
+        studio.ui(ui).unwrap();
+
         let workspace = &mut studio.workspace;
         assert_ne!(workspace.snapshot().m4_strips.as_slice(), []);
+
         workspace.rebuild_snapshot().unwrap();
+
         let allocations = allocation_counter::measure(|| {
             for _ in 0..8 {
                 workspace.rebuild_snapshot().unwrap();
             }
         });
+
         assert_eq!(allocations.bytes_total, 0);
         assert_eq!(allocations.count_total, 0);
     });
@@ -1331,27 +1355,40 @@ impl SoftwareRasterizer {
         }
     }
 
-    fn render(&mut self, ctx: &Context, output: FullOutput) {
-        for (id, delta) in output.textures_delta.set {
-            let size = delta.image.size();
-            let pixels = match delta.image {
-                ImageData::Color(image) => image.pixels.clone(),
-                ImageData::Font(image) => image.srgba_pixels(None).collect(),
-            };
-            if let Some([x, y]) = delta.pos {
-                let texture = self
-                    .textures
-                    .get_mut(&id)
-                    .expect("partial update follows full texture upload");
-                assert!(x + size[0] <= texture.size[0] && y + size[1] <= texture.size[1]);
-                for (row, source) in pixels.chunks_exact(size[0]).enumerate() {
-                    let offset = (y + row) * texture.size[0] + x;
-                    texture.pixels[offset..offset + size[0]].copy_from_slice(source);
+    fn render(&mut self, ctx: &Context, mut output: FullOutput) {
+        for (id, deltas) in &output.textures_delta.set {
+            for delta in deltas {
+                let size = delta.image.size();
+
+                let pixels = match &delta.image {
+                    ImageData::Color(image) => image.pixels.clone(),
+                };
+
+                if let Some([x, y]) = delta.pos {
+                    let texture = self
+                        .textures
+                        .get_mut(id)
+                        .expect("partial update follows full texture upload");
+
+                    assert!(
+                        x + size[0] <= texture.size[0]
+                            && y + size[1] <= texture.size[1]
+                    );
+
+                    for (row, source) in pixels.chunks_exact(size[0]).enumerate() {
+                        let offset = (y + row) * texture.size[0] + x;
+                        texture.pixels[offset..offset + size[0]]
+                            .copy_from_slice(source);
+                    }
+                } else {
+                    self.textures.insert(
+                        *id,
+                        SoftwareTexture { size, pixels },
+                    );
                 }
-            } else {
-                self.textures.insert(id, SoftwareTexture { size, pixels });
             }
         }
+
         self.pixels.fill([0.0, 0.0, 0.0, 1.0]);
         let ppp = output.pixels_per_point;
         let primitives = ctx.tessellate(output.shapes, ppp);
@@ -1383,9 +1420,12 @@ impl SoftwareRasterizer {
                 raster_triangle(&mut self.pixels, self.width, texture, clip, vertices);
             }
         }
-        for id in output.textures_delta.free {
-            self.textures.remove(&id);
+
+        for id in &output.textures_delta.free {
+            self.textures.remove(id);
         }
+
+        output.textures_delta.clear();
     }
 
     fn rgba8(&self) -> Vec<u8> {

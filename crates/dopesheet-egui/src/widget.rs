@@ -638,7 +638,7 @@ impl TimelineWidget {
         }
         let header = header_rect(canvas, &target.session().viewport);
         let rows = header_rows_clip(header, &target.session().viewport);
-        let (pointer, dy) = ui.input(|input| (input.pointer.hover_pos(), input.raw_scroll_delta.y));
+        let (pointer, dy) = ui.input(|input| (input.pointer.hover_pos(), input.smooth_scroll_delta.y));
         if let Some(pointer) =
             pointer.filter(|&point| rows.contains(point) && ui.rect_contains_pointer(rows))
             && dy != 0.0
@@ -755,6 +755,7 @@ impl TimelineWidget {
                 Event::MouseWheel {
                     unit,
                     delta,
+                    phase: egui::TouchPhase::Move,
                     modifiers: egui_modifiers,
                 } if eligible && self.grabbed.is_none() => {
                     if let Some(pos) = current.filter(|&pos| response.rect.contains(pos)) {
@@ -881,7 +882,7 @@ impl TimelineWidget {
                             .clicked()
                         {
                             action = move_action;
-                            ui.close_menu();
+                            ui.close();
                         }
                     }
                 });

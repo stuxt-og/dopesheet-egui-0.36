@@ -22,7 +22,7 @@ workspace = true
 
 [dependencies]
 dopesheet = { version = "0.1.0", path = "../dopesheet", features = ["edit", "std"] }
-egui = "0.31"
+egui = "0.36"
 
 [dev-dependencies]
 allocation-counter.workspace = true

@@ -417,27 +417,34 @@ impl Studio {
         })
     }
 
-    pub(crate) fn ui(&mut self, ctx: &Context) -> PlanResult<()> {
-        egui::TopBottomPanel::top("studio-title").show(ctx, |ui| {
+    pub(crate) fn ui(&mut self, root_ui: &mut egui::Ui) -> PlanResult<()> {
+        egui::Panel::top("studio-title").show(root_ui, |ui| {
             ui.horizontal(|ui| {
                 ui.heading("Dopesheet Studio");
                 ui.separator();
                 ui.weak("Camera sequence / Take 02");
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    ui.weak("100,000 mocap keys");
-                });
+
+                ui.with_layout(
+                    egui::Layout::right_to_left(egui::Align::Center),
+                    |ui| {
+                        ui.weak("100,000 mocap keys");
+                    },
+                );
             });
         });
-        egui::SidePanel::right("studio-inspector")
+
+        egui::Panel::right("studio-inspector")
             .resizable(false)
-            .exact_width(270.0)
-            .show(ctx, |ui| -> PlanResult<()> {
+            .exact_size(270.0)
+            .show(root_ui, |ui| -> PlanResult<()> {
                 self.inspector.show(ui, &mut self.workspace)?;
                 ui.add_space(12.0);
                 ui.separator();
+
                 self.history.show(ui, &mut self.workspace)?;
                 ui.add_space(12.0);
                 ui.separator();
+
                 ui.heading("Parameters");
                 self.curve_field.show(
                     ui,
@@ -447,15 +454,21 @@ impl Studio {
                         ..CurveFieldConfig::default()
                     },
                 )?;
+
                 Ok(())
             })
             .inner?;
+
         egui::CentralPanel::default()
-            .show(ctx, |ui| {
-                self.timeline
-                    .show_with_painter(ui, &mut self.workspace, &mut self.waveform)
+            .show(root_ui, |ui| {
+                self.timeline.show_with_painter(
+                    ui,
+                    &mut self.workspace,
+                    &mut self.waveform,
+                )
             })
             .inner?;
+
         Ok(())
     }
 }
@@ -466,7 +479,7 @@ fn main() -> std::result::Result<(), Box<dyn std::error::Error>> {
     TimelineTheme::dark_studio().apply_visuals(&ctx);
     let mut studio = Studio::new()?;
     let mut result = Ok(());
-    let output = ctx.run(
+    let output = ctx.run_ui(
         egui::RawInput {
             screen_rect: Some(Rect::from_min_size(egui::Pos2::ZERO, vec2(1280.0, 760.0))),
             ..egui::RawInput::default()

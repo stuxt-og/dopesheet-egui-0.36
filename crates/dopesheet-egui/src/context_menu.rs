@@ -483,6 +483,6 @@ impl ContextMenuState {
 fn command(ui: &mut Ui, selected: &mut Option<ContextAction>, label: &str, action: ContextAction) {
     if ui.button(label).clicked() {
         *selected = Some(action);
-        ui.close_menu();
+        ui.close();
     }
 }
